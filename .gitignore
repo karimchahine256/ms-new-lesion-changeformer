@@ -1,0 +1,14 @@
+# data and results are never committed
+data/
+runs/
+*.nii
+*.nii.gz
+*.pth
+*.png
+*.jpg
+patients*.txt
+*_slices.csv
+test_summary.json
+id_mapping*
+__pycache__/
+.ipynb_checkpoints/
