@@ -12,7 +12,7 @@ scratch (no pretrained weights, no outside data).
 
 ## Main results (40 test patients, 221 new lesions)
 
-| Model | Parameters | Lesions found | False lesions | Lesion F1 | Per-patient 3D Dice (median) |
+| Model | Parameters | Lesions found | False lesions | Lesion F1 | Mean Per-patient 3D Dice (median) |
 |---|---|---|---|---|---|
 | NB6: paper model, trained on all slices | 41.0M | 118 | 118 | 53.2 | 0.416 (0.460) |
 | NB9: + 2.5D input (slices z-1, z, z+1) | 41.0M | 122 | 71 | 59.4 | 0.469 (0.533) |
