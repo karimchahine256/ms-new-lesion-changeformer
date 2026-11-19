@@ -1,0 +1,64 @@
+# [phase 1: exact paper reproduction + first deviations (NB01/NB02)]
+# dataset.py: loads 2D slice pairs (T1, T2) + lesion mask from disk and applies the training augmentation.
+"""Bi-temporal slice dataset (PHASE 1, paper-faithful).
+Augmentation = paper list (flips, re-scale 0.8-1.2, crop, Gaussian blur, color jitter) in the order and form of the
+official ChangeFormer CDDataAugmentation used for training: hflip, vflip, scale_random_crop, blur, color jitter
+(label padding = 255 = ignored by the loss). Normalisation mean/std 0.5 as in the official code."""
+import csv, random
+from pathlib import Path
+import numpy as np
+import torch
+from PIL import Image, ImageFilter
+import torchvision.transforms as T
+import torchvision.transforms.functional as TF
+from torch.utils.data import Dataset
+
+BIC, NN = TF.InterpolationMode.BICUBIC, TF.InterpolationMode.NEAREST
+JITTER = T.ColorJitter(brightness=0.3, contrast=0.3, saturation=0.3, hue=0.3)
+
+
+def augment(a, b, m, size):
+    if random.random() > 0.5:
+        a, b, m = TF.hflip(a), TF.hflip(b), TF.hflip(m)
+    if random.random() > 0.5:
+        a, b, m = TF.vflip(a), TF.vflip(b), TF.vflip(m)
+    # random re-scale + crop/pad back to size (official "with_scale_random_crop"; range 0.8-1.2 as stated in the
+    # paper, the official default is 1.0-1.2). The official RandomResizedCrop branch is NOT enabled for training.
+    n = int(size * random.uniform(0.8, 1.2))
+    a, b, m = TF.resize(a, [n, n], BIC), TF.resize(b, [n, n], BIC), TF.resize(m, [n, n], NN)
+    if n < size:
+        p = size - n; l, t = random.randint(0, p), random.randint(0, p)
+        pad = [l, t, p - l, p - t]
+        a, b, m = TF.pad(a, pad, fill=0), TF.pad(b, pad, fill=0), TF.pad(m, pad, fill=255)
+    else:
+        i, j = random.randint(0, n - size), random.randint(0, n - size)
+        a, b, m = TF.crop(a, i, j, size, size), TF.crop(b, i, j, size, size), TF.crop(m, i, j, size, size)
+    # Gaussian blur (same radius for both time points)
+    r = random.random()
+    a, b = a.filter(ImageFilter.GaussianBlur(r)), b.filter(ImageFilter.GaussianBlur(r))
+    # color jitter (independent per image, simulates scanner intensity drift)
+    return JITTER(a), JITTER(b), m
+
+
+class MSChangeDataset(Dataset):
+    """lesion_only=True -> only slices containing new lesions (paper setting)."""
+
+    def __init__(self, root, split, lesion_only, augment=False, size=256):
+        self.d = Path(root) / split
+        with open(self.d / "slices.csv") as f:
+            rows = list(csv.DictReader(f))
+        self.names = [r["name"] for r in rows if (not lesion_only or r["has_lesion"] == "1")]
+        self.augment, self.size = augment, size
+
+    def __len__(self):
+        return len(self.names)
+
+    def __getitem__(self, i):
+        n = self.names[i]
+        a = Image.open(self.d / "A" / n).convert("RGB")
+        b = Image.open(self.d / "B" / n).convert("RGB")
+        m = Image.fromarray((np.array(Image.open(self.d / "label" / n).convert("L")) > 127).astype(np.uint8))
+        if self.augment:
+            a, b, m = augment(a, b, m, self.size)
+        norm = lambda x: TF.normalize(TF.to_tensor(x), [0.5] * 3, [0.5] * 3)
+        return norm(a), norm(b), torch.from_numpy(np.array(m, dtype=np.int64)), n
