@@ -12,22 +12,50 @@ scratch (no pretrained weights, no outside data).
 
 ## Main results (40 test patients, 221 new lesions)
 
-| Model | Parameters | Lesions found | False lesions | Lesion F1 | Mean Per-patient 3D Dice (median) |
+The main goal is **finding new lesions** (lesion-wise detection); exact lesion size is secondary.
+
+| Model | Parameters | Lesions found | False lesions | Lesion F1 | Per-patient 3D Dice (median) |
 |---|---|---|---|---|---|
-| NB6: paper model, trained on all slices | 41.0M | 118 | 118 | 53.2 | 0.416 (0.460) |
-| NB9: + 2.5D input (slices z-1, z, z+1) | 41.0M | 122 | 71 | 59.4 | 0.469 (0.533) |
-| NB12: no encoder stage 4 | 21.5M | 120 | 72 | 58.7 | 0.452 (0.547) |
+| NB6: paper model, trained on all slices (baseline) | 41.0M | 118 | 118 | 53.2 | 0.416 (0.460) |
+| **NB9: + 2.5D input (slices z-1, z, z+1)** | 41.0M | **122** | **71** | **59.4** | **0.469** (0.533) |
+| NB12: NB9 without encoder stage 4 | 21.5M | 120 | 72 | 58.7 | 0.452 (0.547) |
 | NB15: small model | 2.0M | 116 | 81 | 56.1 | 0.444 (0.532) |
-| **NB12 + test-time augmentation** | 21.5M | **122** | 55 | **62.0** | 0.474 (**0.589**) |
-| **NB15 + test-time augmentation** | 2.0M | 114 | 50 | 59.5 | 0.460 (0.554) |
 
-- 2.5D input is a significant improvement over the paper's input (Wilcoxon p = 0.006).
-- The model can be shrunk from 41M to 2M parameters (-95%, -82% training time per epoch) with no significant loss.
-- Test-time augmentation (averaging over flips) significantly improves 3D Dice and cuts false lesions by about 35-40%.
-- Two near-identical training runs differed by 6 lesions (p = 0.02): smaller differences are within run-to-run noise.
+- **Recommended model: NB9.** It finds the most lesions with the fewest false lesions. 2.5D input is a significant
+  improvement over the paper's input (Wilcoxon signed-rank, p = 0.003).
+- **Model size is not the bottleneck.** Shrinking from 41M to 2M parameters (-95%, -82% training time per epoch) cost
+  6 lesions, which is not significant (p = 0.62). More data, not more parameters, is the way forward.
+- **Run-to-run noise.** Two near-identical training runs (NB15, NB16) differed by 6 lesions (p = 0.02), so small
+  differences between models are within noise.
+- **Test-time augmentation** (averaging flipped predictions, `experiments/NB07_tta.py`, `NB17_ensemble_tta.py`) cut
+  false lesions by 35-40% but lost up to 5 real lesions and does not improve the model itself. It is reported as an
+  evaluated idea, not as part of the results above.
 
-Negative results (skip-connection decoder, strong augmentation, blob removal, signed-difference decoder, per-volume
-normalization, ensembles) are documented in the notebooks and experiment files.
+All results are without test-time augmentation. A lesion counts as found if any predicted voxel overlaps it
+(3D connected components, 26-connectivity).
+
+### Manual validation (3 test patients, 51 lesions)
+
+| Patient | Lesions checked | NB6 | NB9 | NB12 | NB15 |
+|---|---|---|---|---|---|
+| P096 (high lesion load) | 45 | 27 | 28 | 26 | 27 |
+| P066 | 3 | 2 | 2 | 2 | 2 |
+| P010 | 3 | 1 | 1 | 1 | 1 |
+| **Total** | **51** | 30 (59%) | **31 (61%)** | 29 (57%) | 30 (59%) |
+
+Found = predicted on at least one slice of the lesion, or on the adjacent slice at the same location. Missed lesions
+were almost all tiny; the newer models removed the baseline's false alarms on the two small patients (3 to 0-1).
+
+### Ideas that did not work
+
+| Run | Idea | 3D Dice | Why it failed |
+|---|---|---|---|
+| NB7 | Skip-connection decoder | 0.353 | Best checkpoint came too early; overfitting |
+| NB8 | Stronger augmentation (rotation, elastic) | - | Training unstable |
+| NB9 + post-processing | Remove small predicted blobs | 0.451 | Also removed 20 real small lesions |
+| NB10 | Decoder sees only T2 - T1, with GroupNorm | 0.357 | Lost tissue context; recall fell to 36% |
+| NB11 | Per-scan instead of per-slice normalization | 0.427 | Brightness differences between scans: +47 false lesions |
+| NB17 | Ensembles of trained models | - | Models miss the same lesions |
 
 ## Repository layout
 
@@ -38,6 +66,17 @@ history/        the code package versions used along the way (phase1, phase2, v2
 ```
 
 Every file starts with a short comment (notebooks: a first markdown cell) explaining what it does.
+
+| Experiment | File |
+|---|---|
+| Paper reproduction, grid search | `notebooks/NB01-NB03` |
+| 88 patients, lesion slices / all slices | `notebooks/NB04`, `notebooks/NB06` |
+| 2.5D input | `notebooks/NB09_25d.ipynb`, `notebooks/NB09_full_selfcontained.ipynb` |
+| No encoder stage 4 (21.5M) | `experiments/NB12_no_stage4.py` |
+| Decoder width 128 (14M) | `experiments/NB14_decoder128.py` |
+| Small model (2M) | `experiments/NB15_small_2M.py` |
+| Checkpoint by validation lesion F2 | `experiments/NB16_lesion_f2_selection.py` |
+| Difference Weighting (prepared, not run) | `experiments/NB13a_diffweight_on_NB9.py`, `NB13b_diffweight_on_NB12.py` |
 
 ## Code package (`history/`)
 
@@ -60,10 +99,20 @@ experiment blocks add new architectures (`--arch`) and options to it at run time
 Open `notebooks/NB09_full_selfcontained.ipynb` in Google Colab (GPU), point the paths in cell 2 to your own data, and
 run the setup cells 1 -> 5b. Then either run the NB09 training cell or paste one of the blocks from `experiments/`.
 
-Requirements: PyTorch, torchvision, nibabel, scipy, numpy, pandas, Pillow, matplotlib.
+Requirements: see `requirements.txt` (PyTorch, torchvision, nibabel, scipy, numpy, pandas, Pillow, matplotlib).
 
-## Notes
+Training setup used for all main runs: AdamW, lr 1e-4, weight decay 1e-3, weighted cross-entropy (lesion class x3),
+deep supervision, 35-epoch schedule, checkpoint by validation mF1, seed 0, NVIDIA L4 GPU (TF32 off).
 
+## Data split and evaluation
+
+- 88 patients: 40 train, 8 validation, 40 test (12 further patients excluded because their masks did not match their scans).
 - Splits were chosen by hand (never random); scans of the same patient are always in the same split.
 - Checkpoints are chosen on validation only; the 40 test patients were never used to choose settings.
+- Per-patient 3D Dice: (2|P ∩ G| + 1e-8) / (|P| + |G| + 1e-8) per patient, averaged (empty prediction on an empty patient = 1).
 - Every deviation from the paper's setup is listed at the top of each run's `log.txt`.
+
+## Future work
+
+More data (repair the 12 excluded patients), several seeds or cross-validation, realistic training augmentation,
+Difference Weighting (Rokuss et al., 2024), and distilling the large model into the 2M model.
