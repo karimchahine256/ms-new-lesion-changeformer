@@ -10,6 +10,8 @@ scratch (no pretrained weights, no outside data).
 > **Data are not included.** The MRI scans are private patient data. Patient identifiers in the code have been
 > replaced by codes (`P001`, `P002`, ...).
 
+**Contents:** [Results](#main-results-40-test-patients-221-new-lesions) · [What each notebook does](#what-each-notebook-does) · [What each experiment file does](#what-each-experiment-file-does) · [How to run](#how-to-run)
+
 ## Main results (40 test patients, 221 new lesions)
 
 The main goal is **finding new lesions** (lesion-wise detection); exact lesion size is secondary.
@@ -67,16 +69,49 @@ history/        the code package versions used along the way (phase1, phase2, v2
 
 Every file starts with a short comment (notebooks: a first markdown cell) explaining what it does.
 
-| Experiment | File |
-|---|---|
-| Paper reproduction, grid search | `notebooks/NB01-NB03` |
-| 88 patients, lesion slices / all slices | `notebooks/NB04`, `notebooks/NB06` |
-| 2.5D input | `notebooks/NB09_25d.ipynb`, `notebooks/NB09_full_selfcontained.ipynb` |
-| No encoder stage 4 (21.5M) | `experiments/NB12_no_stage4.py` |
-| Decoder width 128 (14M) | `experiments/NB14_decoder128.py` |
-| Small model (2M) | `experiments/NB15_small_2M.py` |
-| Checkpoint by validation lesion F2 | `experiments/NB16_lesion_f2_selection.py` |
-| Difference Weighting (prepared, not run) | `experiments/NB13a_diffweight_on_NB9.py`, `NB13b_diffweight_on_NB12.py` |
+## What each notebook does
+
+Notebooks are listed in the order they were run. Open any of them in Google Colab (GPU) and run the cells top to bottom.
+
+| Notebook | What it does | Key result |
+|---|---|---|
+| [NB00_run_colab_phases](notebooks/NB00_run_colab_phases.ipynb) | Runs the phase 1 / phase 2 code packages on Colab (first experiments, 14-patient set) | Set-up for NB01-NB03 |
+| [NB01_exact_paper](notebooks/NB01_exact_paper.ipynb) | Exact reproduction of the SITA 2023 setup: ChangeFormerV6, lesion slices only | Pixel F1 72.6 on lesion slices; only 15.3 on all slices |
+| [NB02_phase1_deviations](notebooks/NB02_phase1_deviations.ipynb) | Tests deviations from the paper one at a time | Inputs to the grid search |
+| [NB03_phase2_grid_search](notebooks/NB03_phase2_grid_search.ipynb) | Grid search over learning rate, loss and weight decay | Winner: lr 1e-4, weighted CE x3, wd 1e-3 (Dice 0.628) |
+| [NB04_large_dataset](notebooks/NB04_large_dataset.ipynb) | Trains the winner on 88 patients (40/8/40), lesion slices only as in the paper | Many false alarms on full scans (precision 16.6%) |
+| [NB05_recovered_masks](notebooks/NB05_recovered_masks.ipynb) | Resamples the 12 masks that did not match their scans and checks alignment | Prepared, not run |
+| [NB06_all_slices](notebooks/NB06_all_slices.ipynb) | Trains, validates and tests on all brain slices | **Baseline**: 118/221 lesions, 3D Dice 0.416 |
+| [NB07_skip_decoder](notebooks/NB07_skip_decoder.ipynb) | Adds a skip-connection decoder (CNN stem, full/half-resolution differences) | Worse: 3D Dice 0.353 |
+| [NB08_strong_aug](notebooks/NB08_strong_aug.ipynb) | NB07 + stronger augmentation (rotation, elastic deformation, gamma) | Unstable, stopped |
+| [NB09_25d](notebooks/NB09_25d.ipynb) | 2.5D input: slices z-1, z, z+1 as the 3 channels | **Best model**: 122/221 lesions, 3D Dice 0.469 |
+| [NB09_full_selfcontained](notebooks/NB09_full_selfcontained.ipynb) | Same as NB09 but writes all code files itself; **base notebook for every block in `experiments/`** | - |
+| [NB14_nos4_dec128_standalone](notebooks/NB14_nos4_dec128_standalone.ipynb) | Standalone NB14 that can be trained in parts on two Colab accounts | Same model as `experiments/NB14_decoder128.py` |
+
+## What each experiment file does
+
+Each file is one block pasted into a new cell of `notebooks/NB09_full_selfcontained.ipynb` after its setup cells (1 -> 5b).
+
+| File | What it does | Result |
+|---|---|---|
+| [NB07_threshold_tuning.py](experiments/NB07_threshold_tuning.py) | Picks the decision threshold (0.05-0.95) on validation for NB07, applies it once to test | NB07 still worse than NB06 |
+| [NB07_tta.py](experiments/NB07_tta.py) | Test-time augmentation for NB07 (average of 4 flipped predictions) | Evaluated only |
+| [NB09_blob_removal.py](experiments/NB09_blob_removal.py) | Deletes predicted 3D blobs smaller than a size chosen on validation | Removed 20 real small lesions (Dice 0.451) |
+| [NB10_signed_diff_groupnorm.py](experiments/NB10_signed_diff_groupnorm.py) | Decoder sees only T2 - T1 features, GroupNorm instead of BatchNorm, new val split | Worse: recall 36%, Dice 0.357 |
+| [NB10_paste_cells.py](experiments/NB10_paste_cells.py) | NB10 split into separate cells | Same as above |
+| [NB10_select_patient_dice.py](experiments/NB10_select_patient_dice.py) | Checkpoint chosen by per-patient 3D Dice on validation; restarts NB10 | - |
+| [NB10_test.py](experiments/NB10_test.py), [NB10_test_after_reset.py](experiments/NB10_test_after_reset.py) | Test the NB10 checkpoint in a fresh or reset runtime | - |
+| [NB11_volume_normalization.py](experiments/NB11_volume_normalization.py) | Intensity normalized once per 3D scan instead of per slice | Worse: +47 false lesions (Dice 0.427) |
+| [NB11_train.py](experiments/NB11_train.py) | NB11 training block, ready to run after the NB10 test | Same as above |
+| [NB11b_histogram_matching.py](experiments/NB11b_histogram_matching.py) | Matches the follow-up scan's intensity histogram to the baseline's | Tested offline only |
+| [NB12_no_stage4.py](experiments/NB12_no_stage4.py) | Removes the deepest encoder stage and its decoder level (41M -> 21.5M) | 120/221 lesions, Dice 0.452 |
+| [NB13a_diffweight_on_NB9.py](experiments/NB13a_diffweight_on_NB9.py) | Difference Weighting (Rokuss et al., 2024) on NB09 | Prepared, not run |
+| [NB13b_diffweight_on_NB12.py](experiments/NB13b_diffweight_on_NB12.py) | Difference Weighting on NB12 | Prepared, not run |
+| [NB14_decoder128.py](experiments/NB14_decoder128.py) | NB12 with decoder width 128 instead of 256 (14M) | 113/221 lesions, 53 false |
+| [NB14_decoder128_two_accounts.py](experiments/NB14_decoder128_two_accounts.py) | NB14 trained in time-limited parts across two Colab accounts | Abandoned |
+| [NB15_small_2M.py](experiments/NB15_small_2M.py) | Small 2M model (widths 32/64/160, depths 2/2/2, decoder 64) | 116/221 lesions, Dice 0.444 |
+| [NB16_lesion_f2_selection.py](experiments/NB16_lesion_f2_selection.py) | NB15 retrained, checkpoint chosen by validation lesion F2 | Within run-to-run noise |
+| [NB17_ensemble_tta.py](experiments/NB17_ensemble_tta.py) | Test-time augmentation and ensembles on saved checkpoints (no training) | Ensembles no gain; TTA dropped |
 
 ## Code package (`history/`)
 
