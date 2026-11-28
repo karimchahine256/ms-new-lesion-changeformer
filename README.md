@@ -10,7 +10,23 @@ scratch (no pretrained weights, no outside data).
 > **Data are not included.** The MRI scans are private patient data. Patient identifiers in the code have been
 > replaced by codes (`P001`, `P002`, ...).
 
-**Contents:** [Results](#main-results-40-test-patients-221-new-lesions) · [What each notebook does](#what-each-notebook-does) · [What each experiment file does](#what-each-experiment-file-does) · [How to run](#how-to-run)
+**Contents:** [How this project is organized](#how-this-project-is-organized) · [Results](#main-results-40-test-patients-221-new-lesions) · [What each notebook does](#what-each-notebook-does) · [What each experiment file does](#what-each-experiment-file-does) · [How to run](#how-to-run) · [Glossary](#glossary)
+
+## How this project is organized
+
+The work was done in four stages. Each experiment is numbered **NBxx** (NB = notebook) in the order it was run, and
+each changed one thing compared with an earlier one.
+
+| Stage | Experiments | What was done |
+|---|---|---|
+| 1. Reproduce the paper | NB01-NB03 | Small first dataset (14 patients). **NB01** copies the paper's setup exactly. **Phase 1 (NB02)** keeps that setup but applies a few documented changes needed for our data (lower learning rate, early stopping). **Phase 2 (NB03)** is a grid search over learning rate, loss and weight decay; its winner is used in every later run. |
+| 2. Scale to the full dataset | NB04-NB06 | 88 patients. NB04 trains like the paper (only on slices that contain lesions) and fails on complete scans; NB06 trains on all slices and becomes the **baseline**. |
+| 3. Improve detection | NB07-NB11 | Architecture and input changes. Only **NB09 (2.5D input)** helped; it is the **recommended model**. |
+| 4. Shrink the model | NB12-NB16 | Remove parts of the network: 41M to 2M parameters with almost the same detection. |
+
+**Where each experiment lives:** NB01-NB09 are full notebooks in `notebooks/`. From NB10 on, each experiment is a
+single code block in `experiments/` that is pasted into `notebooks/NB09_full_selfcontained.ipynb` (which sets up the
+data and code). NB13 was prepared but never trained. NB17 evaluates saved models and trains nothing.
 
 ## Main results (40 test patients, 221 new lesions)
 
@@ -62,9 +78,9 @@ were almost all tiny; the newer models removed the baseline's false alarms on th
 ## Repository layout
 
 ```
-notebooks/      Colab notebooks NB00-NB09 and the standalone NB14 notebook
+notebooks/      Colab notebooks NB01-NB09 and the standalone NB14 notebook
 experiments/    one-block experiments NB07-NB17, pasted into notebooks/NB09_full_selfcontained.ipynb
-history/        the code package versions used along the way (phase1, phase2, v2-v7)
+history/        the code package versions used by the notebooks (v3-v7)
 ```
 
 Every file starts with a short comment (notebooks: a first markdown cell) explaining what it does.
@@ -75,10 +91,9 @@ Notebooks are listed in the order they were run. Open any of them in Google Cola
 
 | Notebook | What it does | Key result |
 |---|---|---|
-| [NB00_run_colab_phases](notebooks/NB00_run_colab_phases.ipynb) | Runs the phase 1 / phase 2 code packages on Colab (first experiments, 14-patient set) | Set-up for NB01-NB03 |
-| [NB01_exact_paper](notebooks/NB01_exact_paper.ipynb) | Exact reproduction of the SITA 2023 setup: ChangeFormerV6, lesion slices only | Pixel F1 72.6 on lesion slices; only 15.3 on all slices |
-| [NB02_phase1_deviations](notebooks/NB02_phase1_deviations.ipynb) | Tests deviations from the paper one at a time | Inputs to the grid search |
-| [NB03_phase2_grid_search](notebooks/NB03_phase2_grid_search.ipynb) | Grid search over learning rate, loss and weight decay | Winner: lr 1e-4, weighted CE x3, wd 1e-3 (Dice 0.628) |
+| [NB01_exact_paper](notebooks/NB01_exact_paper.ipynb) | Exact reproduction of the paper's setup on the first 14 patients: ChangeFormerV6, trained and tested on lesion slices only | Pixel F1 72.6 on lesion slices; only 15.3 on all slices |
+| [NB02_phase1_deviations](notebooks/NB02_phase1_deviations.ipynb) | **Phase 1:** the paper setup with a few documented changes (learning rate 1e-4, early stopping) | Starting point for the grid search |
+| [NB03_phase2_grid_search](notebooks/NB03_phase2_grid_search.ipynb) | **Phase 2:** grid search over learning rate, loss and weight decay, chosen on validation | Winner: lr 1e-4, weighted CE x3, wd 1e-3 (Dice 0.628) |
 | [NB04_large_dataset](notebooks/NB04_large_dataset.ipynb) | Trains the winner on 88 patients (40/8/40), lesion slices only as in the paper | Many false alarms on full scans (precision 16.6%) |
 | [NB05_recovered_masks](notebooks/NB05_recovered_masks.ipynb) | Resamples the 12 masks that did not match their scans and checks alignment | Prepared, not run |
 | [NB06_all_slices](notebooks/NB06_all_slices.ipynb) | Trains, validates and tests on all brain slices | **Baseline**: 118/221 lesions, 3D Dice 0.416 |
@@ -90,7 +105,7 @@ Notebooks are listed in the order they were run. Open any of them in Google Cola
 
 ## What each experiment file does
 
-Each file is one block pasted into a new cell of `notebooks/NB09_full_selfcontained.ipynb` after its setup cells (1 -> 5b).
+Each file is one block pasted into a new cell of `notebooks/NB09_full_selfcontained.ipynb` after its setup cells (the cells that mount Drive, copy the data, write the code and preprocess the scans).
 
 | File | What it does | Result |
 |---|---|---|
@@ -115,7 +130,17 @@ Each file is one block pasted into a new cell of `notebooks/NB09_full_selfcontai
 
 ## Code package (`history/`)
 
-Each version contains the same modules; later versions add features:
+Each folder is one version of the code. Every notebook unzips the version it needs, so its results can be reproduced:
+
+| Version | Used by | What it added |
+|---|---|---|
+| `ms_changeformer_v3` | NB01-NB05 | First complete pipeline: preprocessing, training, grid search, figures |
+| `ms_changeformer_v4` | NB06 | Training and testing on all slices; per-patient test results |
+| `ms_changeformer_v5` | NB07 | Skip-connection decoder |
+| `ms_changeformer_v6` | NB08 | Stronger augmentation |
+| `ms_changeformer_v7` | NB09 | 2.5D input |
+
+Each version contains the same modules:
 
 | File | What it does |
 |---|---|
@@ -132,7 +157,7 @@ experiment blocks add new architectures (`--arch`) and options to it at run time
 ## How to run
 
 Open `notebooks/NB09_full_selfcontained.ipynb` in Google Colab (GPU), point the paths in cell 2 to your own data, and
-run the setup cells 1 -> 5b. Then either run the NB09 training cell or paste one of the blocks from `experiments/`.
+run the setup cells (everything above the training cell). Then either run the NB09 training cell or paste one of the blocks from `experiments/`.
 
 Requirements: see `requirements.txt` (PyTorch, torchvision, nibabel, scipy, numpy, pandas, Pillow, matplotlib).
 
@@ -151,3 +176,22 @@ deep supervision, 35-epoch schedule, checkpoint by validation mF1, seed 0, NVIDI
 
 More data (repair the 12 excluded patients), several seeds or cross-validation, realistic training augmentation,
 Difference Weighting (Rokuss et al., 2024), and distilling the large model into the 2M model.
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| T1, T2 | The two time points: T1 = baseline (earlier) scan, T2 = follow-up (later) scan. Not the MRI sequence types. |
+| FLAIR | The MRI sequence used; MS lesions appear bright. |
+| New lesion | A lesion visible on T2 but not on T1. Lesions already present at baseline must not be marked. |
+| ChangeFormerV6 | Transformer for change detection between two images; the same (Siamese) encoder processes T1 and T2. |
+| Encoder stage | One of the encoder's 4 levels; each halves the resolution (1/4 to 1/32 of the slice). |
+| 2.5D input | Feeding the slices above and below (z-1, z, z+1) as the 3 input channels instead of one slice copied 3 times. |
+| Weighted CE | Cross-entropy loss with the lesion class weighted x3, because lesions are under 1% of pixels. |
+| Deep supervision | A loss is computed at several decoder scales, not only at the output. |
+| Pixel F1 / mF1 | Overlap of predicted and true lesion pixels; mF1 averages it over the lesion and background classes (used to pick checkpoints). |
+| Per-patient 3D Dice | Overlap over a patient's whole scan, one score per patient, averaged over patients. |
+| Lesion found / false lesion | Lesions are grouped in 3D (connected components). A real lesion is found if any prediction touches it; a predicted blob touching no real lesion is a false lesion. |
+| Lesion F1 / F2 | Combine found and false lesions; F2 weights finding lesions more than avoiding false ones. |
+| Wilcoxon signed-rank test | Compares two models patient by patient; p < 0.05 means the difference is unlikely to be chance. |
+| TTA | Test-time augmentation: average predictions over flipped copies of each slice. Evaluated, not used. |
