@@ -21,8 +21,8 @@ each changed one thing compared with an earlier one.
 |---|---|---|
 | 1. Reproduce the paper | NB01-NB03 | Small first dataset (14 patients). **NB01** copies the paper's setup exactly. **Phase 1 (NB02)** keeps that setup but applies a few documented changes needed for our data (lower learning rate, early stopping). **Phase 2 (NB03)** is a grid search over learning rate, loss and weight decay; its winner is used in every later run. |
 | 2. Scale to the full dataset | NB04-NB06 | 88 patients. NB04 trains like the paper (only on slices that contain lesions) and fails on complete scans; NB06 trains on all slices and becomes the **baseline**. |
-| 3. Improve detection | NB07-NB11 | Architecture and input changes. Only **NB09 (2.5D input)** helped; it is the **recommended model**. |
-| 4. Shrink the model | NB12-NB16 | Remove parts of the network: 41M to 2M parameters with almost the same detection. |
+| 3. Improve detection | NB07-NB11 | Architecture and input changes. Only **NB09 (2.5D input)** helped; it finds the most lesions. |
+| 4. Shrink the model | NB12-NB16 | Remove parts of the network: 41M to 2M parameters with almost the same detection. The 2M model (NB15) is the **recommended model**. |
 
 **Where each experiment lives:** NB01-NB09 are full notebooks in `notebooks/`. From NB10 on, each experiment is a
 single code block in `experiments/` that is pasted into `notebooks/NB09_full_selfcontained.ipynb` (which sets up the
@@ -35,22 +35,25 @@ The main goal is **finding new lesions** (lesion-wise detection); exact lesion s
 | Model | Parameters | Lesions found | False lesions | Lesion F1 | Per-patient 3D Dice (median) |
 |---|---|---|---|---|---|
 | NB6: paper model, trained on all slices (baseline) | 41.0M | 118 | 118 | 53.2 | 0.416 (0.460) |
-| **NB9: + 2.5D input (slices z-1, z, z+1)** | 41.0M | **122** | **71** | **59.4** | **0.469** (0.533) |
+| NB9: + 2.5D input (slices z-1, z, z+1) | 41.0M | **122** | **71** | **59.4** | **0.469** (0.533) |
 | NB12: NB9 without encoder stage 4 | 21.5M | 120 | 72 | 58.7 | 0.452 (0.547) |
-| NB15: small model | 2.0M | 116 | 81 | 56.1 | 0.444 (0.532) |
+| **NB15: small model (recommended)** | **2.0M** | 116 | 81 | 56.1 | 0.444 (0.532) |
 
-- **Recommended model: NB9.** It finds the most lesions with the fewest false lesions. 2.5D input is a significant
-  improvement over the paper's input (Wilcoxon signed-rank, p = 0.003).
-- **Model size is not the bottleneck.** Shrinking from 41M to 2M parameters (-95%, -82% training time per epoch) cost
-  6 lesions, which is not significant (p = 0.62). More data, not more parameters, is the way forward.
+- **2.5D input is the main improvement:** NB9 finds the most lesions with the fewest false lesions, a significant gain
+  over the paper's input (Wilcoxon signed-rank, p = 0.003).
+- **Recommended model: NB15.** Shrinking from 41M to 2M parameters (-95%, -82% training time per epoch) found 6 fewer
+  lesions, which is not significant (p = 0.62) and only 1 lesion in the manual check. Model size is not the bottleneck;
+  more data is the way forward. NB9 remains the choice when computing resources are not a concern.
 - **Run-to-run noise.** Two near-identical training runs (NB15, NB16) differed by 6 lesions (p = 0.02), so small
   differences between models are within noise.
 - **Test-time augmentation** (averaging flipped predictions, `experiments/NB07_tta.py`, `NB17_ensemble_tta.py`) cut
   false lesions by 35-40% but lost up to 5 real lesions and does not improve the model itself. It is reported as an
   evaluated idea, not as part of the results above.
 
-All results are without test-time augmentation. A lesion counts as found if any predicted voxel overlaps it
-(3D connected components, 26-connectivity).
+All results are without test-time augmentation. **How lesions are counted:** each patient's slices are stacked into a
+3D volume and every separate 3D region of the expert mask (26-connectivity) is one lesion, so touching lesions count as
+one; this gives 221 lesions in the test set. A lesion counts as found if any predicted voxel overlaps it, and a
+predicted region that overlaps no real lesion is a false lesion.
 
 ### Manual validation (3 test patients, 51 lesions)
 
@@ -59,9 +62,14 @@ All results are without test-time augmentation. A lesion counts as found if any 
 | P096 (high lesion load) | 45 | 27 | 28 | 26 | 27 |
 | P066 | 3 | 2 | 2 | 2 | 2 |
 | P010 | 3 | 1 | 1 | 1 | 1 |
-| **Total** | **51** | 30 (59%) | **31 (61%)** | 29 (57%) | 30 (59%) |
+| **Total found** | **51** | 30 | **31** | 29 | 30 |
+| False positives | | 7 | **3** | **3** | 5 |
+| Precision | | 81.1% | **91.2%** | 90.6% | 85.7% |
+| Recall (sensitivity) | | 58.8% | **60.8%** | 56.9% | 58.8% |
+| F1 | | 68.2% | **72.9%** | 69.9% | 69.8% |
 
-Found = predicted on at least one slice of the lesion, or on the adjacent slice at the same location. Missed lesions
+Found = predicted on at least one slice of the lesion, or on the adjacent slice at the same location (such a prediction
+is not a false positive). Missed lesions
 were almost all tiny; the newer models removed the baseline's false alarms on the two small patients (3 to 0-1).
 
 ### Ideas that did not work
@@ -99,7 +107,7 @@ Notebooks are listed in the order they were run. Open any of them in Google Cola
 | [NB06_all_slices](notebooks/NB06_all_slices.ipynb) | Trains, validates and tests on all brain slices | **Baseline**: 118/221 lesions, 3D Dice 0.416 |
 | [NB07_skip_decoder](notebooks/NB07_skip_decoder.ipynb) | Adds a skip-connection decoder (CNN stem, full/half-resolution differences) | Worse: 3D Dice 0.353 |
 | [NB08_strong_aug](notebooks/NB08_strong_aug.ipynb) | NB07 + stronger augmentation (rotation, elastic deformation, gamma) | Unstable, stopped |
-| [NB09_25d](notebooks/NB09_25d.ipynb) | 2.5D input: slices z-1, z, z+1 as the 3 channels | **Best model**: 122/221 lesions, 3D Dice 0.469 |
+| [NB09_25d](notebooks/NB09_25d.ipynb) | 2.5D input: slices z-1, z, z+1 as the 3 channels | **Most lesions found**: 122/221, 3D Dice 0.469 |
 | [NB09_full_selfcontained](notebooks/NB09_full_selfcontained.ipynb) | Same as NB09 but writes all code files itself; **base notebook for every block in `experiments/`** | - |
 | [NB14_nos4_dec128_standalone](notebooks/NB14_nos4_dec128_standalone.ipynb) | Standalone NB14 that can be trained in parts on two Colab accounts | Same model as `experiments/NB14_decoder128.py` |
 
@@ -124,7 +132,7 @@ Each file is one block pasted into a new cell of `notebooks/NB09_full_selfcontai
 | [NB13b_diffweight_on_NB12.py](experiments/NB13b_diffweight_on_NB12.py) | Difference Weighting on NB12 | Prepared, not run |
 | [NB14_decoder128.py](experiments/NB14_decoder128.py) | NB12 with decoder width 128 instead of 256 (14M) | 113/221 lesions, 53 false |
 | [NB14_decoder128_two_accounts.py](experiments/NB14_decoder128_two_accounts.py) | NB14 trained in time-limited parts across two Colab accounts | Abandoned |
-| [NB15_small_2M.py](experiments/NB15_small_2M.py) | Small 2M model (widths 32/64/160, depths 2/2/2, decoder 64) | 116/221 lesions, Dice 0.444 |
+| [NB15_small_2M.py](experiments/NB15_small_2M.py) | Small 2M model (widths 32/64/160, depths 2/2/2, decoder 64) | **Recommended**: 116/221 lesions, Dice 0.444 |
 | [NB16_lesion_f2_selection.py](experiments/NB16_lesion_f2_selection.py) | NB15 retrained, checkpoint chosen by validation lesion F2 | Within run-to-run noise |
 | [NB17_ensemble_tta.py](experiments/NB17_ensemble_tta.py) | Test-time augmentation and ensembles on saved checkpoints (no training) | Ensembles no gain; TTA dropped |
 
