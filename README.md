@@ -39,9 +39,10 @@ The main goal is **finding new lesions** (lesion-wise detection); exact lesion s
 | NB12: NB9 without encoder stage 4 | 21.5M | 120 | 72 | 58.7 | 0.452 (0.547) |
 | **NB15: small model (recommended)** | **2.0M** | 116 | 81 | 56.1 | 0.444 (0.532) |
 
-- **2.5D input is the main improvement:** NB9 finds the most lesions with the fewest false lesions, a significant gain
-  over the paper's input (Wilcoxon signed-rank, p = 0.003).
-- **Recommended model: NB15.** Shrinking from 41M to 2M parameters (-95%, -82% training time per epoch) found 6 fewer
+- **Best model: NB9.** 2.5D input is the main improvement: NB9 performed best on every measure (most lesions found,
+  fewest false lesions, highest lesion F1 and 3D Dice), a significant gain over the paper's input (Wilcoxon signed-rank,
+  p = 0.003).
+- **Recommended model: NB15**, as the practical choice. Shrinking from 41M to 2M parameters (-95%, -82% training time per epoch) found 6 fewer
   lesions, which is not significant (p = 0.62) and only 1 lesion in the manual check. Model size is not the bottleneck;
   more data is the way forward. NB9 remains the choice when computing resources are not a concern.
 - **Run-to-run noise.** Two near-identical training runs (NB15, NB16) differed by 6 lesions (p = 0.02), so small
